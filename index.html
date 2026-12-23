@@ -11,7 +11,7 @@
   <meta property="og:type" content="website" />
   <meta property="og:title" content="Thiệp Cưới Khôi Nguyên & Hồng Thắm — 23.01.2027" />
   <meta property="og:description" content="Trân trọng kính mời bạn đến dự lễ thành hôn của chúng mình vào Thứ Bảy, 23/01/2027." />
-  <meta property="og:image" content="./assets/anh-1.jpg" />
+  <meta property="og:image" content="https://thiep-cuoi-khoi-nguyen-hong-tham.vercel.app/assets/anh-1.jpg" />
 
   <!-- Google Fonts hỗ trợ đầy đủ dấu tiếng Việt -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -2006,8 +2006,8 @@
         }
       ],
 
-      // Tùy chọn nối Google Sheets Apps Script để lưu RSVP thật (để trống = chỉ lưu localStorage)
-      rsvpWebhookUrl: "",
+      // Nối Google Sheets Apps Script để lưu & tải danh sách xác nhận tham dự + lời chúc chung
+      rsvpWebhookUrl: "https://script.google.com/macros/s/AKfycbwhhUmyNCFYTwn0mvYt-CVB_Y3mEyGYZU_LZ82BvS11aSa0H2lODg1l9LMQk6Z9HfiEqQ/exec",
 
       // Lời chúc mẫu ban đầu (để trống = không hiện lời chúc giả)
       sampleWishes: []
@@ -2304,9 +2304,11 @@
     });
 
     /* =====================================================
-       RSVP & SỔ LƯU BÚT (localStorage + tùy chọn Webhook)
+       RSVP & SỔ LƯU BÚT (Google Sheets + fallback localStorage)
        ===================================================== */
-    function loadWishes() {
+    let wishesCache = null;
+
+    function loadLocalWishes() {
       try {
         const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
         return Array.isArray(saved) && saved.length > 0 ? saved : WEDDING_CONFIG.sampleWishes;
@@ -2315,8 +2317,10 @@
       }
     }
 
-    function renderWishes() {
-      const wishes = loadWishes();
+    function renderWishes(customList) {
+      const wishes = Array.isArray(customList)
+        ? customList
+        : (wishesCache !== null ? wishesCache : loadLocalWishes());
       const listEl = $("#wishesList");
       listEl.style.display = wishes.length ? "flex" : "none";
       listEl.innerHTML = wishes
@@ -2329,6 +2333,26 @@
             <p class="wish-text">${escapeHtml(w.text || "Chúc hai bạn trăm năm hạnh phúc!")}</p>
           </div>
         `).join("");
+    }
+
+    // Tải danh sách lời chúc chung từ Google Sheets (khi đã điền rsvpWebhookUrl)
+    async function fetchSharedWishes() {
+      if (!WEDDING_CONFIG.rsvpWebhookUrl) {
+        renderWishes();
+        return;
+      }
+      renderWishes();
+      try {
+        const res = await fetch(WEDDING_CONFIG.rsvpWebhookUrl, { method: "GET" });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (Array.isArray(data)) {
+          wishesCache = data;
+          renderWishes(wishesCache);
+        }
+      } catch (err) {
+        console.warn("Không tải được lời chúc từ Google Sheets:", err);
+      }
     }
 
     document.querySelectorAll('input[name="attendance"]').forEach(radio => {
@@ -2344,6 +2368,7 @@
       const guests = attendance === "yes" ? Number($("#guestCount").value) : 0;
       const text = $("#guestWish").value.trim();
       const feedback = $("#rsvpFeedback");
+      const submitBtn = e.target.querySelector('button[type="submit"]');
 
       if (!name) {
         feedback.textContent = "Vui lòng nhập tên của bạn nhé!";
@@ -2353,21 +2378,24 @@
       }
 
       const entry = { name, attendance, guests, text, createdAt: new Date().toISOString() };
+      const originalBtnText = submitBtn.textContent;
+      submitBtn.disabled = true;
+      submitBtn.textContent = "Đang gửi...";
 
-      // Lưu vào localStorage để hiển thị ngay trên sổ lưu bút
-      const current = loadWishes();
-      const next = [entry, ...current];
+      // Cập nhật giao diện & lưu dự phòng trên trình duyệt
+      const current = wishesCache !== null ? wishesCache : loadLocalWishes();
+      wishesCache = [entry, ...current];
       try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(wishesCache));
       } catch { /* ignore quota errors */ }
 
-      // Nếu bạn đã cấu hình Google Sheets Apps Script Webhook thì gửi dữ liệu lên server
+      // Gửi dữ liệu lên Google Sheets Apps Script (dùng text/plain để tránh lỗi CORS preflight)
       if (WEDDING_CONFIG.rsvpWebhookUrl) {
         try {
           await fetch(WEDDING_CONFIG.rsvpWebhookUrl, {
             method: "POST",
             mode: "no-cors",
-            headers: { "Content-Type": "application/json" },
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
             body: JSON.stringify(entry)
           });
         } catch (err) {
@@ -2375,8 +2403,10 @@
         }
       }
 
-      renderWishes();
+      renderWishes(wishesCache);
       $("#guestWish").value = "";
+      submitBtn.disabled = false;
+      submitBtn.textContent = originalBtnText;
       feedback.textContent = attendance === "yes"
         ? `Cảm ơn ${name}! Chúng mình rất mong được đón tiếp bạn ngày 23/01/2027.`
         : `Cảm ơn lời chúc ấm áp của ${name}. Rất tiếc khi không thể gặp bạn hôm đó!`;
@@ -2516,7 +2546,7 @@
 
     // Khởi chạy toàn bộ
     renderWeddingContent();
-    renderWishes();
+    fetchSharedWishes();
     startCountdown();
     initPetals();
   </script>
