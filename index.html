@@ -1287,54 +1287,6 @@
       font-weight: 600;
     }
 
-    .wishes-list {
-      margin-top: 24px;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-      max-height: 360px;
-      overflow-y: auto;
-      padding-right: 4px;
-    }
-
-    .wish-item {
-      background: var(--bg-card);
-      border: 1px solid var(--border);
-      border-left: 3px solid var(--rose);
-      border-radius: var(--radius-sm);
-      padding: 13px 15px;
-      box-shadow: 0 4px 14px rgba(74, 53, 44, 0.04);
-    }
-
-    .wish-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 8px;
-      margin-bottom: 4px;
-    }
-
-    .wish-name {
-      font-weight: 600;
-      font-size: 0.88rem;
-      color: var(--brown);
-    }
-
-    .wish-badge {
-      font-size: 0.66rem;
-      padding: 2px 8px;
-      border-radius: 999px;
-      background: var(--bg-blush);
-      color: var(--rose-deep);
-      white-space: nowrap;
-    }
-
-    .wish-text {
-      font-size: 0.84rem;
-      color: var(--brown-soft);
-      line-height: 1.55;
-    }
-
     .form-feedback {
       margin-top: 12px;
       padding: 10px 14px;
@@ -1720,17 +1672,15 @@
       .gallery-grid { gap: 16px; }
       .gallery-caption-chip { font-size: 0.8rem; }
 
-      /* Form và sổ lưu bút cạnh nhau; chưa có lời chúc thì form nằm giữa */
+      /* Căn giữa form xác nhận & lời chúc */
       #rsvp {
         display: flex;
         flex-wrap: wrap;
         justify-content: center;
         align-items: flex-start;
-        gap: 0 28px;
       }
       #rsvp .section-header { flex: 0 0 100%; }
       .rsvp-card { flex: 0 1 560px; }
-      .wishes-list { flex: 1 1 340px; margin-top: 0; max-height: 560px; }
 
       .gift-cta-card { max-width: 680px; margin: 0 auto; }
     }
@@ -2048,8 +1998,6 @@
           <div id="rsvpFeedback" class="form-feedback" role="status"></div>
         </form>
       </div>
-
-      <div id="wishesList" class="wishes-list" aria-label="Sổ lưu bút lời chúc"></div>
     </section>
 
     <!-- HỘP MỪNG CƯỚI -->
@@ -2190,18 +2138,14 @@
         }
       ],
 
-      // Nối Google Sheets Apps Script để lưu & tải danh sách xác nhận tham dự + lời chúc chung
-      rsvpWebhookUrl: "https://script.google.com/macros/s/AKfycbwsoGZ50y9vuIllPkh-wk7t3GCsk5C1dEJs1jd4UznwdDYSnC1s8vpxXvmkz2M8IL59/exec",
-
-      // Lời chúc mẫu ban đầu (để trống = không hiện lời chúc giả)
-      sampleWishes: []
+      // Nối Google Sheets Apps Script để lưu xác nhận tham dự & lời chúc
+      rsvpWebhookUrl: "https://script.google.com/macros/s/AKfycbwsoGZ50y9vuIllPkh-wk7t3GCsk5C1dEJs1jd4UznwdDYSnC1s8vpxXvmkz2M8IL59/exec"
     };
 
     /* =====================================================
        KHỞI TẠO & TIỆN ÍCH
        ===================================================== */
     const $ = (sel) => document.querySelector(sel);
-    const STORAGE_KEY = "wedding_rsvp_khoinguyen_hongtham_2027";
 
     function escapeHtml(str) {
       return String(str)
@@ -2494,63 +2438,8 @@
     });
 
     /* =====================================================
-       RSVP & SỔ LƯU BÚT (Google Sheets + fallback localStorage)
+       RSVP & LỜI CHÚC (Lưu riêng về Google Sheets, không hiện công khai)
        ===================================================== */
-    let wishesCache = null;
-    const sentWishes = []; // lời chúc khách vừa gửi trong lần mở trang này
-
-    function loadLocalWishes() {
-      try {
-        const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
-        return Array.isArray(saved) && saved.length > 0 ? saved : WEDDING_CONFIG.sampleWishes;
-      } catch {
-        return WEDDING_CONFIG.sampleWishes;
-      }
-    }
-
-    function renderWishes(customList) {
-      const all = Array.isArray(customList)
-        ? customList
-        : (wishesCache !== null ? wishesCache : loadLocalWishes());
-      // Khách chỉ xác nhận mà không viết lời chúc thì không đưa vào sổ lưu bút
-      const wishes = all.filter(w => w.text);
-      const listEl = $("#wishesList");
-      listEl.style.display = wishes.length ? "flex" : "none";
-      listEl.innerHTML = wishes
-        .map(w => `
-          <div class="wish-item">
-            <div class="wish-header">
-              <span class="wish-name">${escapeHtml(w.name)}</span>
-              <span class="wish-badge">${w.attendance === "yes" ? "Sẽ tham dự" : "Gửi lời chúc"}</span>
-            </div>
-            <p class="wish-text">${escapeHtml(w.text)}</p>
-          </div>
-        `).join("");
-    }
-
-    // Tải danh sách lời chúc chung từ Google Sheets (khi đã điền rsvpWebhookUrl)
-    async function fetchSharedWishes() {
-      if (!WEDDING_CONFIG.rsvpWebhookUrl) {
-        renderWishes();
-        return;
-      }
-      renderWishes();
-      try {
-        const res = await fetch(WEDDING_CONFIG.rsvpWebhookUrl, { method: "GET" });
-        if (!res.ok) return;
-        const data = await res.json();
-        if (Array.isArray(data)) {
-          // Danh sách có thể được tải từ trước khi khách bấm gửi, nên giữ lại lời chúc vừa gửi
-          const missing = sentWishes.filter(s =>
-            !data.some(w => String(w.name) === s.name && String(w.text) === s.text));
-          wishesCache = [...missing, ...data];
-          renderWishes(wishesCache);
-        }
-      } catch (err) {
-        console.warn("Không tải được lời chúc từ Google Sheets:", err);
-      }
-    }
-
     // Gửi lên Google Sheets, chỉ tính là thành công khi máy chủ trả về { ok: true }
     // (dùng text/plain để tránh lỗi CORS preflight)
     async function sendRsvp(entry) {
@@ -2613,15 +2502,6 @@
         return;
       }
 
-      // Cập nhật giao diện & lưu dự phòng trên trình duyệt
-      sentWishes.unshift(entry);
-      const current = wishesCache !== null ? wishesCache : loadLocalWishes();
-      wishesCache = [entry, ...current];
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(wishesCache));
-      } catch { /* ignore quota errors */ }
-
-      renderWishes(wishesCache);
       $("#guestWish").value = "";
       feedback.textContent = attendance === "yes"
         ? `Cảm ơn ${name}! Chúng mình rất mong được đón tiếp bạn ngày 23/01/2027.`
@@ -2763,7 +2643,6 @@
 
     // Khởi chạy toàn bộ
     renderWeddingContent();
-    fetchSharedWishes();
     startCountdown();
     initPetals();
   </script>
